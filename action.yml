@@ -1,0 +1,229 @@
+name: ML-Arena
+description: Submit to an ML-Arena challenge, or push a challenge or a course, from a GitHub Actions run. No secret to store.
+author: ML-Arena
+branding:
+  icon: upload-cloud
+  color: blue
+
+inputs:
+  command:
+    description: "`submit`, `challenge-push` or `course-push`."
+    required: true
+  challenge:
+    description: The challenge's slug (`ml-arena.com/challenges/<slug>`) or id. Required by `submit` and `challenge-push`.
+    default: ""
+  files:
+    description: "`submit`: the files to upload, separated by spaces or new lines, relative to `directory`. Empty: every file of `directory`."
+    default: ""
+  directory:
+    description: The folder that holds the submission files, the challenge or the course.
+    default: "."
+  path:
+    description: "`challenge-push`, `course-push`: the sub-folder of `directory` that holds the challenge or the course (one repository, several of them)."
+    default: ""
+  name:
+    description: "`submit`: the submission's name. Default: the tag, else `gh-<sha7>`."
+    default: ""
+  runtime:
+    description: "`submit`: the agent runtime image, by name (`python`, `sklearn`, `torch`…). Default: the challenge's."
+    default: ""
+  deploy:
+    description: "`submit`: deploy after the upload. `false` uploads only."
+    default: "true"
+  wait:
+    description: "`submit`: wait until the deploy has settled, and fail the job if it failed."
+    default: "true"
+  timeout:
+    description: "`submit`: with `wait`, the seconds after which the job stops waiting and fails. Empty: the CLI's default (30 minutes)."
+    default: ""
+  allow-same-commit:
+    description: "`submit`: submit again a commit that already made a submission."
+    default: "false"
+  dry-run:
+    description: "`challenge-push`, `course-push`: validate and report, change nothing."
+    default: "false"
+  prune:
+    description: "`course-push`: delete the lessons that left `course.yaml`, with their students' progress (default: unpublish them)."
+    default: "false"
+  sdk-version:
+    description: The `mlarena-sdk` version to install (`4.12.0`), or a full pip requirement (`mlarena-sdk>=4.12,<5`, a git URL, a local path).
+    default: "4.12.0"
+  base-url:
+    description: The platform's URL.
+    default: "https://ml-arena.com"
+  audience:
+    description: The OIDC audience. Empty means `base-url`; set it only for a deployment whose public URL is not its API URL.
+    default: ""
+  python-version:
+    description: The Python that `actions/setup-python` installs. Empty skips that step and uses the runner's `python`.
+    default: "3.12"
+
+outputs:
+  url:
+    description: The page of the submission, the challenge or the course.
+    value: ${{ steps.run.outputs.url }}
+  submission-id:
+    description: "`submit`: the submission's id (the existing one when the commit was already submitted)."
+    value: ${{ steps.run.outputs.submission-id }}
+  status:
+    description: "`submit`: the submission's status when the step ended (`active`, `deploy_queue`, `upload_validated`…)."
+    value: ${{ steps.run.outputs.status }}
+  already-submitted:
+    description: "`submit`: `true` when this commit had already made a submission and nothing new was created."
+    value: ${{ steps.run.outputs.already-submitted }}
+  score:
+    description: "`submit`: the submission's score, when `wait` produced one."
+    value: ${{ steps.run.outputs.score }}
+  env-changed:
+    description: "`challenge-push`: `true` when the challenge's environment files differ from the ones before."
+    value: ${{ steps.run.outputs.env-changed }}
+  course-slug:
+    description: "`course-push`: the course's slug."
+    value: ${{ steps.run.outputs.course-slug }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      if: inputs.python-version != ''
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install the mlarena CLI
+      shell: bash
+      env:
+        INPUT_SDK_VERSION: ${{ inputs.sdk-version }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$INPUT_SDK_VERSION" ]]; then
+          echo "::error title=mlarena-action::sdk-version is empty"
+          exit 2
+        fi
+        # A bare version pins the PyPI package; anything else is a pip requirement.
+        if [[ "$INPUT_SDK_VERSION" =~ ^[0-9]+(\.[0-9A-Za-z]+)*$ ]]; then
+          requirement="mlarena-sdk==$INPUT_SDK_VERSION"
+        else
+          requirement="$INPUT_SDK_VERSION"
+        fi
+        python -m pip install --quiet --disable-pip-version-check "$requirement"
+
+    - name: Run mlarena
+      id: run
+      shell: bash
+      env:
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_CHALLENGE: ${{ inputs.challenge }}
+        INPUT_FILES: ${{ inputs.files }}
+        INPUT_DIRECTORY: ${{ inputs.directory }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_NAME: ${{ inputs.name }}
+        INPUT_RUNTIME: ${{ inputs.runtime }}
+        INPUT_DEPLOY: ${{ inputs.deploy }}
+        INPUT_WAIT: ${{ inputs.wait }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_ALLOW_SAME_COMMIT: ${{ inputs.allow-same-commit }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_PRUNE: ${{ inputs.prune }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_AUDIENCE: ${{ inputs.audience }}
+      run: |
+        set -euo pipefail
+
+        fail() {
+          echo "::error title=mlarena-action::$1"
+          exit 2
+        }
+
+        # is_true <input name> <value>: 0 for "true", 1 for "false", anything else stops the job.
+        is_true() {
+          case "$2" in
+            true) return 0 ;;
+            false) return 1 ;;
+            *) fail "$1 must be 'true' or 'false', got '$2'" ;;
+          esac
+        }
+
+        need_challenge() {
+          [[ -n "$INPUT_CHALLENGE" ]] || fail "command '$INPUT_COMMAND' needs the input 'challenge' (the challenge's slug)"
+        }
+
+        # The inputs a command does not take are refused, not dropped.
+        # refuse <input name> <value>: a text input must be empty.
+        refuse() {
+          [[ -z "$2" ]] || fail "command '$INPUT_COMMAND' does not take the input '$1'"
+        }
+        # refuse_flag <input name> <value>: a boolean input must be false.
+        refuse_flag() {
+          if is_true "$1" "$2"; then fail "command '$INPUT_COMMAND' does not take the input '$1'"; fi
+        }
+
+        [[ -n "$INPUT_BASE_URL" ]] || fail "base-url is empty"
+        [[ -n "$INPUT_DIRECTORY" ]] || fail "directory is empty"
+        [[ -d "$INPUT_DIRECTORY" ]] || fail "directory '$INPUT_DIRECTORY' does not exist (is actions/checkout missing?)"
+
+        # --option=value: a value that starts with a dash stays a value.
+        args=("--base-url=$INPUT_BASE_URL")
+        if [[ -n "$INPUT_AUDIENCE" ]]; then
+          args+=("--audience=$INPUT_AUDIENCE")
+        fi
+
+        case "$INPUT_COMMAND" in
+          submit)
+            need_challenge
+            refuse path "$INPUT_PATH"
+            refuse_flag dry-run "$INPUT_DRY_RUN"
+            refuse_flag prune "$INPUT_PRUNE"
+            args+=(submit "--challenge=$INPUT_CHALLENGE")
+            read -r -d '' -a files <<< "$INPUT_FILES" || true
+            if (( ${#files[@]} )); then
+              args+=(--files)
+              for file in "${files[@]}"; do
+                args+=("$INPUT_DIRECTORY/$file")
+              done
+            else
+              args+=("--dir=$INPUT_DIRECTORY")
+            fi
+            if [[ -n "$INPUT_NAME" ]]; then args+=("--name=$INPUT_NAME"); fi
+            if [[ -n "$INPUT_RUNTIME" ]]; then args+=("--runtime=$INPUT_RUNTIME"); fi
+            if is_true deploy "$INPUT_DEPLOY"; then
+              if is_true wait "$INPUT_WAIT"; then
+                args+=(--wait)
+                if [[ -n "$INPUT_TIMEOUT" ]]; then args+=("--timeout=$INPUT_TIMEOUT"); fi
+              else
+                refuse timeout "$INPUT_TIMEOUT"
+              fi
+            else
+              args+=(--no-deploy)
+              refuse timeout "$INPUT_TIMEOUT"
+            fi
+            if is_true allow-same-commit "$INPUT_ALLOW_SAME_COMMIT"; then args+=(--allow-same-commit); fi
+            ;;
+          challenge-push)
+            need_challenge
+            refuse files "$INPUT_FILES"
+            refuse name "$INPUT_NAME"
+            refuse runtime "$INPUT_RUNTIME"
+            refuse timeout "$INPUT_TIMEOUT"
+            refuse_flag prune "$INPUT_PRUNE"
+            args+=(challenge push "$INPUT_DIRECTORY" "--challenge=$INPUT_CHALLENGE")
+            if [[ -n "$INPUT_PATH" ]]; then args+=("--path=$INPUT_PATH"); fi
+            if is_true dry-run "$INPUT_DRY_RUN"; then args+=(--dry-run); fi
+            ;;
+          course-push)
+            refuse challenge "$INPUT_CHALLENGE"
+            refuse files "$INPUT_FILES"
+            refuse name "$INPUT_NAME"
+            refuse runtime "$INPUT_RUNTIME"
+            refuse timeout "$INPUT_TIMEOUT"
+            args+=(course push "$INPUT_DIRECTORY")
+            if [[ -n "$INPUT_PATH" ]]; then args+=("--path=$INPUT_PATH"); fi
+            if is_true dry-run "$INPUT_DRY_RUN"; then args+=(--dry-run); fi
+            if is_true prune "$INPUT_PRUNE"; then args+=(--prune); fi
+            ;;
+          *)
+            fail "command must be 'submit', 'challenge-push' or 'course-push', got '$INPUT_COMMAND'"
+            ;;
+        esac
+
+        python -m mlarena.cli "${args[@]}"
