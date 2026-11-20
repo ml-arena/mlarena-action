@@ -46,8 +46,8 @@ inputs:
     description: "`course-push`: delete the lessons that left `course.yaml`, with their students' progress (default: unpublish them)."
     default: "false"
   sdk-version:
-    description: The `mlarena-sdk` version to install (`4.13.0`), or a full pip requirement (`mlarena-sdk>=4.12,<5`, a git URL, a local path).
-    default: "4.13.0"
+    description: The `mlarena-sdk` version to install (`4.16.0`), or a full pip requirement (`mlarena-sdk>=4.12,<5`, a git URL, a local path).
+    default: "4.16.0"
   base-url:
     description: The platform's URL.
     default: "https://ml-arena.com"
