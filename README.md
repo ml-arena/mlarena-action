@@ -72,7 +72,7 @@ Only runs triggered by `push`, `workflow_dispatch` or `release` are accepted. A
 | `allow-same-commit` | submit | `false` | Submit again a commit that already made a submission |
 | `dry-run` | challenge-push, course-push | `false` | Validate and report, change nothing |
 | `prune` | course-push | `false` | Delete the lessons that left `course.yaml`, with their students' progress |
-| `sdk-version` | all | `4.12.0` | `mlarena-sdk` version, or a full pip requirement |
+| `sdk-version` | all | `4.13.0` | `mlarena-sdk` version, or a full pip requirement |
 | `base-url` | all | `https://ml-arena.com` | The platform's URL |
 | `audience` | all | `base-url` | OIDC audience, for a deployment whose public URL is not its API URL |
 | `python-version` | all | `3.12` | Empty skips `actions/setup-python` (self-hosted runner with its own `python`) |
