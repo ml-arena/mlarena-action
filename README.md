@@ -40,7 +40,7 @@ Only runs triggered by `push`, `workflow_dispatch` or `release` are accepted. A
 |---|---|---|
 | `submit` | Creates a submission, uploads `files`, deploys it and waits for the result. | [template-agent](https://github.com/ml-arena/template-agent) |
 | `challenge-push` | Replaces the challenge's files with the repository's (`env.py`, `challenge.toml`, `overview.md`, …). | [template-challenge](https://github.com/ml-arena/template-challenge) |
-| `course-push` | Creates or updates a course from `course.yaml` and its markdown. | [template-course](https://github.com/ml-arena/template-course) |
+| `course-push` | Creates or updates a course from `course.yaml` and its markdown. | [template-course](https://github.com/ml-arena/template-course), or an existing course exported as a folder (Studio → the course's Settings → *Download as a folder (.zip)*) |
 
 ```yaml
       - uses: ml-arena/mlarena-action@v1
@@ -53,6 +53,25 @@ Only runs triggered by `push`, `workflow_dispatch` or `release` are accepted. A
       - uses: ml-arena/mlarena-action@v1
         with:
           command: course-push
+```
+
+One repository can hold several challenges or courses, one folder each: give each
+its own step, or one matrix job, with `path` set to its folder.
+
+```yaml
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        course: [ml-practice, deep-learning]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ml-arena/mlarena-action@v1
+        with:
+          command: course-push
+          path: ${{ matrix.course }}
 ```
 
 ## Inputs
@@ -72,7 +91,7 @@ Only runs triggered by `push`, `workflow_dispatch` or `release` are accepted. A
 | `allow-same-commit` | submit | `false` | Submit again a commit that already made a submission |
 | `dry-run` | challenge-push, course-push | `false` | Validate and report, change nothing |
 | `prune` | course-push | `false` | Delete the lessons that left `course.yaml`, with their students' progress |
-| `sdk-version` | all | `4.16.0` | `mlarena-sdk` version, or a full pip requirement |
+| `sdk-version` | all | `4.22.0` | `mlarena-sdk` version, or a full pip requirement |
 | `base-url` | all | `https://ml-arena.com` | The platform's URL |
 | `audience` | all | `base-url` | OIDC audience, for a deployment whose public URL is not its API URL |
 | `python-version` | all | `3.12` | Empty skips `actions/setup-python` (self-hosted runner with its own `python`) |
